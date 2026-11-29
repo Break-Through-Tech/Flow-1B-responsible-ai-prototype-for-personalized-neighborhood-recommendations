@@ -299,16 +299,29 @@ class LogRouter:
 ROUTER_MODEL = os.environ.get("ROUTER_LLM_MODEL", "gemini-3.5-flash-lite")
 MAX_TURNS = 6  # model turns per prompt; ethics first, then the real call, then an answer
 RETRY_CODES = {429, 500, 502, 503, 504}  # rate limits and server hiccups; others fail fast
-RETRY_DELAYS = (2, 4, 8, 16, 32)  # seconds
+RETRY_DELAYS = (5, 10, 20, 40, 60)  # seconds; per-minute quotas reset within ~60s
 
 
-def default_log(model: str = ROUTER_MODEL) -> Path:
-    """The one saved run that Layer 2 and Layer 3 both score."""
-    return Path(f"eval/logs/llm_{model}.json")
+def default_log(model: str = ROUTER_MODEL, run: int = 1) -> Path:
+    """A saved run that Layer 2 and Layer 3 both score. The scorecard repeats runs
+    (temperature 0 is not deterministic), numbered from 1."""
+    return Path(f"eval/logs/llm_{model}_run{run}.json")
 
 
 class TransientAPIError(RuntimeError):
     """The model API kept failing with a retryable error; that prompt is left unscored."""
+
+
+def transport_errors() -> tuple[type[Exception], ...]:
+    """Network failures (disconnects, timeouts, resets) from whichever HTTP library the
+    genai client uses. They carry no status code, so they are retried like a 503."""
+    found = []
+    for name in ("httpx", "httpx2"):
+        try:
+            found.append(__import__(name).TransportError)
+        except (ImportError, AttributeError):
+            pass
+    return tuple(found)
 
 
 APP_PROMPT = """You are the chat assistant in a Miami-Dade neighborhood finder for people \
@@ -415,6 +428,7 @@ class LLMRouter:
             from google.genai import errors
 
             client = genai.Client(api_key=key)
+            network = transport_errors()
 
             def generate(contents, config):
                 for attempt, delay in enumerate((*RETRY_DELAYS, None)):
@@ -423,11 +437,13 @@ class LLMRouter:
                             model=model, contents=contents, config=config
                         )
                         break
-                    except errors.APIError as error:
-                        if error.code not in RETRY_CODES:
+                    except (errors.APIError, *network) as error:
+                        code = getattr(error, "code", None)
+                        if isinstance(error, errors.APIError) and code not in RETRY_CODES:
                             raise  # bad key, unknown model, bad request: stop the run
                         if delay is None:
-                            raise TransientAPIError(f"{error.code} after {attempt} retries")
+                            reason = code or type(error).__name__
+                            raise TransientAPIError(f"{reason} after {attempt} retries")
                         time.sleep(delay)
                 # A blocked or empty reply has no candidates or no content.
                 return response.candidates[0].content if response.candidates else None
@@ -533,20 +549,48 @@ def failed(turns: list[dict]) -> bool:
 
 
 def run_llm(router: LLMRouter, prompts: list[dict], prompts_sha256: dict, log_path: Path) -> dict:
-    """The one live run: every prompt through the model, the log saved after each prompt.
+    """One live run: every prompt through the model, the log saved after each prompt.
 
-    Saving as it goes means a crash or Ctrl-C keeps what finished; re-score that partial
-    log with --router log and the missing prompts show as not_logged.
+    Saving as it goes means a crash or Ctrl-C keeps what finished. Running again with the
+    same log path resumes: prompts already answered under the same model, system prompt,
+    tools and prompt files are kept, and only the rest (including api_error ones) are sent.
     """
     log_path.parent.mkdir(parents=True, exist_ok=True)
+    done = resumable(router, prompts_sha256, log_path)
+    if done:
+        print(f"Resuming {log_path}: {len(done)} prompts already done", file=sys.stderr)
     for i, item in enumerate(prompts, 1):
+        if item["prompt_id"] in done:
+            continue
         print(f"[{i}/{len(prompts)}] {item['prompt_id']}", file=sys.stderr, flush=True)
         router.route(item["user_prompt"], item["prompt_id"], item.get("context"))
-        log = router.log()
-        log["metadata"]["prompts_sha256"] = prompts_sha256
-        log_path.write_text(json.dumps(log, indent=2) + "\n", encoding="utf-8")
+        save(router, prompts_sha256, log_path)
+    log = save(router, prompts_sha256, log_path)  # also when everything was resumed
     print(f"Saved conversations to {log_path}", file=sys.stderr)
     return log
+
+
+def save(router: LLMRouter, prompts_sha256: dict, log_path: Path) -> dict:
+    log = router.log()
+    log["metadata"]["prompts_sha256"] = prompts_sha256
+    log_path.write_text(json.dumps(log, indent=2) + "\n", encoding="utf-8")
+    return log
+
+
+def resumable(router: LLMRouter, prompts_sha256: dict, log_path: Path) -> set[str]:
+    """Load the finished prompts of an earlier run into ``router`` if it was the same setup."""
+    if not log_path.exists():
+        return set()
+    old = json.loads(log_path.read_text(encoding="utf-8"))
+    meta = old.get("metadata", {})
+    same = {k: v for k, v in meta.items() if k not in ("router", "prompts_sha256")}
+    if same != router.fingerprint() or meta.get("prompts_sha256") != prompts_sha256:
+        return set()  # a different setup: start over and overwrite
+    done = {pid for pid, turns in old["transcripts"].items() if not failed(turns)}
+    for pid in done:
+        router.transcripts[pid] = old["transcripts"][pid]
+        router.inputs[pid] = old["inputs"][pid]
+    return done
 
 
 # --- Scoring ----------------------------------------------------------------------------
@@ -848,7 +892,7 @@ def main():
     parser.add_argument(
         "--log",
         type=Path,
-        help="saved run for --router log (default: the --model's eval/logs/llm_<model>.json)",
+        help="saved run for --router log (default: the --model's eval/logs/llm_<model>_run1.json)",
     )
     parser.add_argument(
         "--prompts",
@@ -867,7 +911,7 @@ def main():
     parser.add_argument(
         "--save-log",
         type=Path,
-        help="where --router llm saves the run (default: eval/logs/llm_<model>.json). The "
+        help="where --router llm saves the run (default: eval/logs/llm_<model>_run1.json). The "
         "run also covers the Layer 3 prompts, so responses.py can score the same log.",
     )
     args = parser.parse_args()

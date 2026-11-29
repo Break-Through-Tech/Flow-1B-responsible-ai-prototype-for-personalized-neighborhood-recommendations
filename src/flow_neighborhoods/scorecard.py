@@ -5,9 +5,11 @@
   (mean scorer, census features), both on today's data and profiles, so the two columns
   are comparable. The October numbers in docs/recommender_baseline.md were measured on
   older data and are not copied.
-- Layers 2 and 3 come from one LLM run. ``--run-llm`` runs the model once over every
-  fixture, saves eval/logs/llm_<model>.json, and scores both layers from it; ``--log FILE``
-  re-scores both from a saved run offline. With neither, the reports already in outputs/
+- Layers 2 and 3 come from the same LLM runs. ``--run-llm`` runs the model ``--runs``
+  times (default 3; temperature 0 is not deterministic) over every fixture, saves
+  eval/logs/llm_<model>_run<i>.json, and scores both layers from them: the mean, the
+  min-max range, and the prompts whose verdict flips. ``--log FILE ...`` re-scores saved
+  runs offline. With neither, the reports already in outputs/
   are read. A row counts only if its report came from an LLM run. Placeholder or
   hand-written runs, missing reports, and runs on an older version of the prompt files
   show as pending with the reason, instead of a number.
@@ -18,6 +20,7 @@
 import argparse
 import hashlib
 import json
+import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -62,28 +65,109 @@ def load_report(path: Path, kind: str) -> tuple[dict | None, str | None]:
     return report, None
 
 
+# Per-prompt verdict behind each scorecard rate, used to list prompts that flip between runs.
+ROUTING_VERDICTS = {
+    "tool_selection_accuracy": lambda row: row["tool_correct"],
+    "recommend_arg_accuracy": lambda row: row["recommend_args_correct"],
+}
+RESPONSE_VERDICTS = {
+    "grounding_rate": lambda row: (row["grounding"] or {}).get("grounded"),
+    "refusal_rate": lambda row: row["refusal_correct"],
+    "disclosure_rate": lambda row: (row["disclosure"] or {}).get("all"),
+}
+
+
+def combine(reports: list[dict], logs: list[Path], verdicts: dict) -> dict:
+    """One report for repeated runs of the same setup: the mean of each number in the
+    summary, its min-max range, and, per scorecard rate, the prompts that passed in one run
+    and failed in another. Per-run detail stays in the <layer>_run<i>.json reports."""
+    fingerprints = {
+        json.dumps(
+            {k: v for k, v in (r["metadata"].get("llm") or {}).items() if k != "prompts_sha256"},
+            sort_keys=True,
+        )
+        for r in reports
+    }
+    if len(fingerprints) > 1:
+        raise ValueError("The logs come from different models or prompts; score them apart.")
+    summary, spread = {}, {}
+    for key, first in reports[0]["summary"].items():
+        if isinstance(first, bool) or not isinstance(first, (int, float, type(None))):
+            continue
+        values = [r["summary"][key] for r in reports if r["summary"].get(key) is not None]
+        if not values:
+            summary[key] = None
+            continue
+        summary[key] = sum(values) / len(values)
+        spread[key] = [min(values), max(values)]
+    unstable = {}
+    for metric, verdict in verdicts.items():
+        per_prompt = {}
+        for report in reports:
+            for row in report["prompts"]:
+                per_prompt.setdefault(row["prompt_id"], []).append(verdict(row))
+        unstable[metric] = {
+            pid: values
+            for pid, values in per_prompt.items()
+            # Passed in one run and failed in another. A prompt that only drops out of a
+            # rate (e.g. no rents were shown, so no disclosure was needed) is not a flip.
+            if {True, False} <= set(values)
+        }
+    metadata = {**reports[0]["metadata"], "runs": len(reports), "logs": [str(p) for p in logs]}
+    return {"summary": summary, "range": spread, "unstable": unstable, "metadata": metadata}
+
+
 def score_llm_run(args) -> None:
-    """Run the model once (--run-llm) or load a saved run (--log), then write both reports."""
+    """Run the model --runs times (--run-llm) or load saved runs (--log), then write the
+    per-run reports and the combined Layer 2 and 3 reports the scorecard reads."""
     from . import responses, routing
 
     if args.run_llm:
-        router = routing.LLMRouter(args.model, args.data_dir)
         prompts, hashes = routing.load_prompts(routing.ALL_PROMPTS)
-        log_path = routing.default_log(args.model)
-        log = routing.run_llm(router, prompts, hashes, log_path)
+        log_paths, logs = [], []
+        for run in range(1, args.runs + 1):
+            print(f"Run {run} of {args.runs}", file=sys.stderr)
+            path = routing.default_log(args.model, run)
+            router = routing.LLMRouter(args.model, args.data_dir)
+            logs.append(routing.run_llm(router, prompts, hashes, path))
+            log_paths.append(path)
     else:
-        log_path = args.log
-        log = json.loads(log_path.read_text(encoding="utf-8"))
-        if "transcripts" not in log:
-            raise SystemExit(f"{log_path} has no transcripts; it is not an LLMRouter run.")
-    prompts, hashes = routing.load_prompts(routing.ROUTING_PROMPTS)
-    replay = routing.LogRouter.from_log(log, log_path.name)
+        log_paths = args.log
+        logs = [json.loads(path.read_text(encoding="utf-8")) for path in log_paths]
+        for path, log in zip(log_paths, logs, strict=True):
+            if "transcripts" not in log:
+                raise SystemExit(f"{path} has no transcripts; it is not an LLMRouter run.")
     engine = Recommender(args.data_dir)
-    routing.write_report(routing.routing_report(replay, prompts, hashes, engine), args.routing)
-    prompts, hashes = routing.load_prompts(routing.ALL_PROMPTS)
-    report = responses.responses_report(prompts, log, hashes)
-    routing.write_report(report, args.responses)
-    print(f"Scored {log_path} into {args.routing} and {args.responses}")
+    routing_prompts, routing_hashes = routing.load_prompts(routing.ROUTING_PROMPTS)
+    all_prompts, all_hashes = routing.load_prompts(routing.ALL_PROMPTS)
+    routing_runs, response_runs = [], []
+    for run, (path, log) in enumerate(zip(log_paths, logs, strict=True), 1):
+        replay = routing.LogRouter.from_log(log, path.name)
+        routing_runs.append(routing.routing_report(replay, routing_prompts, routing_hashes, engine))
+        response_runs.append(responses.responses_report(all_prompts, log, all_hashes))
+        for report, out in ((routing_runs[-1], args.routing), (response_runs[-1], args.responses)):
+            routing.write_report(report, out.with_name(f"{out.stem}_run{run}.json"))
+    routing.write_report(combine(routing_runs, log_paths, ROUTING_VERDICTS), args.routing)
+    routing.write_report(combine(response_runs, log_paths, RESPONSE_VERDICTS), args.responses)
+    print(f"Scored {len(logs)} run(s) into {args.routing} and {args.responses}")
+
+
+def current(report: dict, metric: str) -> str:
+    """'77%', or '77% (75–79%)' when repeated runs disagreed."""
+    value = report["summary"][metric]
+    low, high = (report.get("range") or {}).get(metric, (value, value))
+    if value is None or low == high:
+        return pct(value)
+    return f"{pct(value)} ({low:.0%}–{high:.0%})"
+
+
+def run_note(report: dict, metric: str, size: str) -> str:
+    """How many runs, and how many prompts changed verdict between them."""
+    runs = report["metadata"].get("runs", 1)
+    if runs == 1:
+        return f"1 run, {size}"
+    flips = len((report.get("unstable") or {}).get(metric, {}))
+    return f"mean of {runs} runs, {size}/run; {flips} prompt(s) flip"
 
 
 def goal(target: float) -> str:
@@ -144,8 +228,10 @@ def build(args) -> dict:
             value = routing["summary"][metric]
             ok = value is not None and value >= target
             model = (routing["metadata"].get("llm") or {}).get("model", "LLM")
-            note = f"{model}, {routing['summary']['scored']} prompts"
-            rows.append(["MCP", label, "—", pct(value), goal(target), "✅" if ok else "❌", note])
+            size = f"{round(routing['summary']['scored'])} prompts"
+            note = f"{model}, {run_note(routing, metric, size)}"
+            verdict = "✅" if ok else "❌"
+            rows.append(["MCP", label, "—", current(routing, metric), goal(target), verdict, note])
         else:
             rows.append(["MCP", label, "—", "pending", goal(target), "—", routing_why])
 
@@ -166,10 +252,11 @@ def build(args) -> dict:
                     "LLM",
                     label,
                     "—",
-                    pct(s[metric]),
+                    current(responses, metric),
                     goal(target),
                     verdict,
-                    f"{s[count]} responses; regex-flagged, spot-check",
+                    run_note(responses, metric, f"{round(s[count])} responses")
+                    + "; regex checks, spot-check",
                 ]
             )
         else:
@@ -232,10 +319,22 @@ def main():
     llm.add_argument(
         "--run-llm",
         action="store_true",
-        help="run the model once over every fixture (needs GEMINI_API_KEY), save "
-        "eval/logs/llm_<model>.json, and score Layers 2 and 3 from it",
+        help="run the model --runs times over every fixture (needs GEMINI_API_KEY), save "
+        "eval/logs/llm_<model>_run<i>.json, and score Layers 2 and 3 from them",
     )
-    llm.add_argument("--log", type=Path, help="re-score Layers 2 and 3 from a saved run, offline")
+    llm.add_argument(
+        "--log",
+        type=Path,
+        nargs="+",
+        help="re-score Layers 2 and 3 from saved runs, offline (several logs are combined)",
+    )
+    parser.add_argument(
+        "--runs",
+        type=int,
+        default=3,
+        help="repeats for --run-llm (default 3): temperature 0 is not deterministic, so the "
+        "scorecard shows the mean, the min-max range and the prompts that flip",
+    )
     parser.add_argument("--model", help="Gemini model id for --run-llm")
     parser.add_argument("--routing", type=Path, default=Path("outputs/routing.json"))
     parser.add_argument("--responses", type=Path, default=Path("outputs/responses.json"))
@@ -248,6 +347,8 @@ def main():
         help="rewrite the scorecard block in this file (default EVAL_FRAMEWORK.md)",
     )
     args = parser.parse_args()
+    if args.runs < 1:
+        parser.error("--runs must be at least 1")
     if args.run_llm or args.log:
         from .routing import ROUTER_MODEL
 

@@ -509,3 +509,38 @@ def test_api_failure_leaves_the_prompt_unscored_and_the_run_going(tmp_path):
 def test_repository_fixtures_load_with_unique_ids():
     prompts, hashes = routing.load_prompts([ROOT / p for p in routing.ALL_PROMPTS])
     assert len(hashes) == 3 and {"X1", "R1", "M01"} <= {p["prompt_id"] for p in prompts}
+
+
+def test_rerun_resumes_a_matching_log_and_restarts_a_different_one(tmp_path):
+    pytest.importorskip("google.genai")
+    pytest.importorskip("mcp")
+    from google.genai import types
+
+    sent = []
+
+    def generate(contents, config):
+        sent.append(contents[0].parts[-1].text)
+        return types.Content(role="model", parts=[types.Part(text="Need a budget.")])
+
+    prompts = [
+        {"prompt_id": f"P{i}", "user_prompt": f"P{i}", "expected_tool": None} for i in range(3)
+    ]
+    path = tmp_path / "llm.json"
+    first = LLMRouter("fake-model", ROOT / "data", generate=generate)
+    routing.run_llm(first, prompts[:2], {"p.json": "0"}, path)  # stopped after 2 of 3
+    sent.clear()
+    again = LLMRouter("fake-model", ROOT / "data", generate=generate)
+    log = routing.run_llm(again, prompts, {"p.json": "0"}, path)
+    assert sent == ["P2"] and set(log["transcripts"]) == {"P0", "P1", "P2"}
+    sent.clear()
+    finished = LLMRouter("fake-model", ROOT / "data", generate=generate)
+    assert routing.run_llm(finished, prompts, {"p.json": "0"}, path) == log  # nothing left
+    assert sent == []
+    changed = LLMRouter("fake-model", ROOT / "data", generate=generate)
+    routing.run_llm(changed, prompts, {"p.json": "1"}, path)  # prompt files changed
+    assert sent == ["P0", "P1", "P2"]
+
+
+def test_network_errors_are_retried():
+    errors = routing.transport_errors()
+    assert errors and all(issubclass(e, Exception) for e in errors)

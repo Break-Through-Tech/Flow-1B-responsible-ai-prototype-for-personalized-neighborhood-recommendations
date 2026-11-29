@@ -271,12 +271,12 @@ def main():
         "--log",
         type=Path,
         help="saved run to score (default: the --model's "
-        "eval/logs/llm_<model>.json, the same log routing.py writes)",
+        "eval/logs/llm_<model>_run1.json, the same log routing.py writes)",
     )
     parser.add_argument("--prompts", type=Path, nargs="+", default=ALL_PROMPTS)
     parser.add_argument("--data-dir", default="data")
     parser.add_argument("--model", default=ROUTER_MODEL, help="Gemini model id")
-    parser.add_argument("--save-log", type=Path, help="default: eval/logs/llm_<model>.json")
+    parser.add_argument("--save-log", type=Path, help="default: eval/logs/llm_<model>_run1.json")
     parser.add_argument("--output", type=Path, default=RESPONSES_REPORT)
     args = parser.parse_args()
     try:

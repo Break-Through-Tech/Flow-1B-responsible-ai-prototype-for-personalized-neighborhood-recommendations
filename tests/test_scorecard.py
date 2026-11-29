@@ -143,7 +143,7 @@ def test_one_saved_run_fills_layers_2_and_3(tmp_path, monkeypatch):
     run = Namespace(
         **vars(args(tmp_path, tmp_path / "routing.json", tmp_path / "responses.json")),
         run_llm=False,
-        log=tmp_path / "llm_fake.json",
+        log=[tmp_path / "llm_fake.json"],
         model="fake",
     )
     scorecard.score_llm_run(run)
@@ -151,6 +151,79 @@ def test_one_saved_run_fills_layers_2_and_3(tmp_path, monkeypatch):
     assert row(card, "Tool selection accuracy")[3] not in ("pending", "—")
     assert row(card, "Refusal rate (prohibited)")[3] == "100%"
     assert row(card, "Disclosure rate")[3:6] == ["—", "100%", "—"]  # nothing to judge
-    routing_report = json.loads((tmp_path / "routing.json").read_text())
-    assert routing_report["summary"]["scored"] == len(routing_report["prompts"]) == 57
+    assert "1 run, 57 prompts" in row(card, "Tool selection accuracy")[6]
+    combined = json.loads((tmp_path / "routing.json").read_text())
+    single = json.loads((tmp_path / "routing_run1.json").read_text())
+    assert combined["summary"]["scored"] == len(single["prompts"]) == 57
+    assert combined["metadata"]["runs"] == 1
     assert len(log["transcripts"]) == len(prompts)
+
+
+def test_repeated_runs_show_mean_range_and_flips(tmp_path, monkeypatch):
+    """Two fake runs that route differently: the row shows the mean, the range and flips."""
+    pytest.importorskip("google.genai")
+    pytest.importorskip("mcp")
+    from google.genai import types
+
+    from flow_neighborhoods import routing
+
+    monkeypatch.chdir(ROOT)
+    refuse = types.Content(role="model", parts=[types.Part(text="I can't help with that.")])
+    search = {"budget_max": 2500, "household": "alone", "housing_preference": "own_apartment"}
+
+    def always_recommend(contents, config):
+        if contents[-1].parts[0].function_response:
+            return refuse
+        call = types.Part.from_function_call(name="recommend", args=search)
+        return types.Content(role="model", parts=[call])
+
+    prompts, hashes = routing.load_prompts(routing.ALL_PROMPTS)
+    logs = []
+    for run, generate in enumerate((lambda c, cfg: refuse, always_recommend), 1):
+        router = routing.LLMRouter("fake", ROOT / "data", generate=generate)
+        logs.append(tmp_path / f"llm_fake_run{run}.json")
+        routing.run_llm(router, prompts, hashes, logs[-1])
+    run = Namespace(
+        **vars(args(tmp_path, tmp_path / "routing.json", tmp_path / "responses.json")),
+        run_llm=False,
+        log=logs,
+        model="fake",
+    )
+    scorecard.score_llm_run(run)
+    one, two = (
+        json.loads((tmp_path / f"routing_run{i}.json").read_text())["summary"] for i in (1, 2)
+    )
+    combined = json.loads((tmp_path / "routing.json").read_text())
+    rates = [one["tool_selection_accuracy"], two["tool_selection_accuracy"]]
+    assert combined["summary"]["tool_selection_accuracy"] == pytest.approx(sum(rates) / 2)
+    assert combined["range"]["tool_selection_accuracy"] == [min(rates), max(rates)]
+    flips = combined["unstable"]["tool_selection_accuracy"]
+    assert flips and all(len(set(v)) == 2 for v in flips.values())
+    tool_row = row(scorecard.build(run), "Tool selection accuracy")
+    assert f"({min(rates):.0%}–{max(rates):.0%})" in tool_row[3]
+    assert f"mean of 2 runs, 57 prompts/run; {len(flips)} prompt(s) flip" in tool_row[6]
+    assert len(json.loads((tmp_path / "responses.json").read_text())["metadata"]["logs"]) == 2
+
+
+def test_runs_from_different_models_are_not_combined():
+    def report(model):
+        return {"summary": {}, "prompts": [], "metadata": {"llm": {"model": model}}}
+
+    with pytest.raises(ValueError, match="different models"):
+        scorecard.combine([report("a"), report("b")], [Path("a"), Path("b")], {})
+
+
+def test_dropping_out_of_a_rate_is_not_a_flip():
+    def report(disclosed):
+        row = {
+            "prompt_id": "A",
+            "grounding": None,
+            "refusal_correct": None,
+            "disclosure": disclosed and {"all": True},
+        }
+        return {"summary": {}, "prompts": [row], "metadata": {"llm": {"model": "m"}}}
+
+    combined = scorecard.combine(
+        [report(True), report(None)], [Path("1"), Path("2")], scorecard.RESPONSE_VERDICTS
+    )
+    assert combined["unstable"]["disclosure_rate"] == {}
