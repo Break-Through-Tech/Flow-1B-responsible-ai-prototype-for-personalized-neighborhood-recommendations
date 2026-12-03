@@ -402,8 +402,13 @@ class Recommender:
         if co_leaser:
             response["warnings"].append(
                 f"Budget is treated as the household's total: ${request.budget_max:,.0f} a month "
-                "for you and your co-leaser combined, not each person's share. Median rent covers "
-                "all unit sizes; a 2-bedroom usually costs more."
+                "for you and your co-leaser combined, not each person's share."
+                # Only the ACS basis is one median for all unit sizes; HUD rents are per unit size.
+                + (
+                    " Median rent covers all unit sizes; a 2-bedroom usually costs more."
+                    if self.rent_basis == "acs"
+                    else ""
+                )
             )
         if "quiet" in request.tags and self.feature_set == "census":
             response["warnings"].append(

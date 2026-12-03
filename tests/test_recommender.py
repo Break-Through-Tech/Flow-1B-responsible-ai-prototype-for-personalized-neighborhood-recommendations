@@ -350,6 +350,15 @@ def test_co_leaser_budget_is_household_total(tmp_path):
     assert shared["applied_filters"]["budget_basis"] == "household_total_monthly_usd"
     assert any("household's total" in text for text in shared["warnings"])
     assert not any("household's total" in text for text in alone["warnings"])
+    # ACS basis: one median for all unit sizes, so the caveat applies.
+    assert any("Median rent covers all unit sizes" in text for text in shared["warnings"])
+
+
+def test_co_leaser_warning_under_hud_rents_has_no_all_sizes_caveat():
+    shared = Recommender("data").recommend(request(budget_max=3000, household="with_co_leaser"))
+    assert "2-bedroom" in shared["applied_filters"]["rent_basis"]
+    assert any("household's total" in text for text in shared["warnings"])
+    assert not any("Median rent covers all unit sizes" in text for text in shared["warnings"])
 
 
 def test_near_scores_distance_to_named_neighborhood(tmp_path):
