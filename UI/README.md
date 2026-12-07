@@ -1,5 +1,12 @@
 # Miami Zip Finder (UI)
 
+> **Internal demo only.** This UI was built in the team's fork
+> ([Joanachoong/Flow-1B-…](https://github.com/Joanachoong/Flow-1B-responsible-ai-prototype-for-personalized-neighborhood-recommendations))
+> so it could be deployed on Vercel for our final presentation demo. It is a prototype, not a
+> product for real renters: rents are HUD benchmarks, reviews are demo data, and nothing here is
+> live listings. It was synced into this repository only to keep everyone's contributions in one
+> place; the live demo still deploys from the fork.
+
 The web app from [PRD.md](PRD.md). Miami house-hunters set preferences on a map or describe them in chat, and the MCP engine returns the top 5 zip codes, each with the reason it was picked.
 
 ```
