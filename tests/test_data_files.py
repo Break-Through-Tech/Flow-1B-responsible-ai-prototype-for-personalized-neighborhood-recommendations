@@ -7,6 +7,8 @@ from pathlib import Path
 
 import pytest
 
+from flow_neighborhoods.data import locate
+
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "data"
 CACHE = ROOT / "experiments" / "feature_candidates"
@@ -22,7 +24,7 @@ BUILT = [
 
 
 def rows(name):
-    with (DATA / name).open(encoding="utf-8-sig", newline="") as source:
+    with locate(DATA, name).open(encoding="utf-8-sig", newline="") as source:
         return list(csv.DictReader(source))
 
 
@@ -35,7 +37,7 @@ def by_zip(name):
 
 
 SNAPSHOT = by_zip("area_features_cleaned.csv")
-COUNTY = {z.strip() for z in (DATA / "miami_dade_zctas.txt").read_text().splitlines() if z.strip()}
+COUNTY = {z.strip() for z in locate(DATA, "miami_dade_zctas.txt").read_text().splitlines() if z.strip()}
 
 
 def test_snapshot_zips_are_county_zctas():

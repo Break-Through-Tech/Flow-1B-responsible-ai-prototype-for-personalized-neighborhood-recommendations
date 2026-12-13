@@ -35,6 +35,8 @@ from .engine import Recommender
 from .evaluate import provenance
 
 MCP_TOOLS = ("recommend", "crowd_themes", "area_stats", "ethics", "schema")
+# Served by the MCP server for the web app's "more options" list; not offered to the chatbot.
+APP_ONLY_TOOLS = ("rank_all",)
 # Chatbot action that sets the map's filters. It runs in the app, not on the MCP server,
 # and the name is a placeholder until the frontend defines it.
 MAP_ACTIONS = ("update_map",)

@@ -50,9 +50,21 @@ def unique(rows: list[dict], key: str) -> dict[str, dict]:
     return result
 
 
+DATA_SUBFOLDERS = ("cleaned", "raw")
+
+
+def locate(directory: Path, name: str) -> Path:
+    """Find a data file at the top of the data folder, or in its cleaned/ or raw/ subfolder."""
+    directory = Path(directory)
+    for folder in (directory, *(directory / sub for sub in DATA_SUBFOLDERS)):
+        if (folder / name).exists():
+            return folder / name
+    return directory / name
+
+
 def load_snapshot(directory: Path) -> tuple[list[dict], dict[str, list[dict]], dict]:
     paths = [
-        directory / name
+        locate(directory, name)
         for name in ("area_features_cleaned.csv", "area_features.csv", "crowd_text_snippets.csv")
     ]
     areas = read_rows(paths[0], {"zip", "median_rent_usd", *ALL_FEATURES})

@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Literal, TypedDict
 
 from ..contracts import ALL_FEATURES, ValidationError
-from ..data import DataError
+from ..data import DataError, locate
 from ..engine import Recommender
 
 PUBLIC_FILE = "public_features_cleaned.csv"
@@ -69,7 +69,7 @@ def _number(value: str | None) -> float | None:
 
 
 def _read_public(data_dir: Path) -> dict[str, dict[str, float | None]]:
-    path = Path(data_dir) / PUBLIC_FILE
+    path = locate(data_dir, PUBLIC_FILE)
     try:
         with path.open(newline="", encoding="utf-8") as handle:
             reader = csv.DictReader(handle)

@@ -7,6 +7,7 @@ import pytest
 from flow_neighborhoods import routing
 from flow_neighborhoods.engine import Recommender
 from flow_neighborhoods.routing import (
+    APP_ONLY_TOOLS,
     MCP_TOOLS,
     LLMRouter,
     LogRouter,
@@ -470,7 +471,7 @@ def test_tool_names_match_mcp_server():
     from flow_neighborhoods.mcp_server import create_server
 
     tools = asyncio.run(create_server(ROOT / "data").list_tools())
-    assert {tool.name for tool in tools} == set(MCP_TOOLS)
+    assert {tool.name for tool in tools} == set(MCP_TOOLS) | set(APP_ONLY_TOOLS)
 
 
 def test_blocked_reply_is_an_empty_answer_not_a_crash():
