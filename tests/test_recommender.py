@@ -921,3 +921,21 @@ def test_legacy_listing_metadata_is_unknown_not_verified(tmp_path):
     assert any(
         "Legacy property" in warning and "unverified" in warning for warning in response["warnings"]
     )
+
+
+def test_bedrooms_sets_the_rent_unit_and_rank_all_matches_recommend():
+    from flow_neighborhoods.tools.rank_all import rank_all
+
+    engine = Recommender("data")
+    base = {"budget_max": 4000, "household": "with_co_leaser", "housing_preference": "own_apartment",
+            "tags": ["transit"]}
+    two = engine.recommend(dict(base, k=5))
+    studio = engine.recommend(dict(base, k=5, bedrooms=0))
+    assert "2-bedroom" in two["results"][0]["rent_basis"]
+    assert "studio" in studio["results"][0]["rent_basis"]
+    assert studio["results"][0]["rent_usd"] < two["results"][0]["rent_usd"] or (
+        studio["results"][0]["zip"] != two["results"][0]["zip"]
+    )
+    ranking = rank_all(engine, **base)["ranking"]
+    assert [r["zip"] for r in ranking[:5]] == [r["zip"] for r in two["results"]]
+    assert [r["rank"] for r in ranking[:3]] == [1, 2, 3]

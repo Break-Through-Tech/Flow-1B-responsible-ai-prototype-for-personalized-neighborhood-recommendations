@@ -31,6 +31,7 @@ def recommend(
     k: int = 3,
     weights: dict[str, int] | None = None,
     near: list[str] | None = None,
+    bedrooms: int | None = None,
 ) -> Recommendation:
     """Return the engine's result unchanged, including warnings and empty states.
 
@@ -48,4 +49,6 @@ def recommend(
         payload["weights"] = weights
     if near is not None:
         payload["near"] = near
+    if bedrooms is not None:
+        payload["bedrooms"] = bedrooms
     return engine.recommend(payload)

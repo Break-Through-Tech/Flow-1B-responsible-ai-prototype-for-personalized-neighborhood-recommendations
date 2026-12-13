@@ -6,7 +6,7 @@ requires-python = ">=3.11"
 
 [project.optional-dependencies]
 mcp = ["mcp>=2.2,<3"]
-# Review sentiment for crowd_themes (src/nlp); google-genai only for re-tagging new text.
+# Review sentiment for crowd_themes (src/nlp); groq only for re-tagging new text.
 nlp = ["vaderSentiment>=3.3.2"]
 
 [project.scripts]

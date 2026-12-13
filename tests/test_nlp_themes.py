@@ -39,7 +39,7 @@ def snip(sid, z, text):
 
 
 class FakeLLM:
-    """Stands in for Gemini: returns a fixed JSON answer and counts calls."""
+    """Stands in for Groq: returns a fixed JSON answer and counts calls."""
 
     def __init__(self, answers):
         self.answers, self.calls = answers, 0

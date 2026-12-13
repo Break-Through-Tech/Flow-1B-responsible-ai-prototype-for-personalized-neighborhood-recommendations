@@ -27,10 +27,14 @@ class Request:
     k: int
     weights: tuple[tuple[str, int], ...] = ()
     near: tuple[str, ...] = ()
+    # Optional unit size for the rent filter: 0 = studio .. 4 = 4-bedroom. None = from household.
+    bedrooms: int | None = None
 
     @classmethod
     def parse(cls, payload: dict) -> "Request":
-        allowed = {"budget_max", "household", "housing_preference", "tags", "k", "weights", "near"}
+        allowed = {
+            "budget_max", "household", "housing_preference", "tags", "k", "weights", "near", "bedrooms"
+        }
         if not isinstance(payload, dict) or set(payload) - allowed:
             raise ValidationError("Expected an object containing only supported request fields.")
         budget = payload.get("budget_max")
@@ -74,8 +78,18 @@ class Request:
                     "Each weight must be 1 (nice to have), 2 or 3 (top priority)."
                 )
             parsed[key] = weight
+        bedrooms = payload.get("bedrooms")
+        if bedrooms is not None and (type(bedrooms) is not int or not 0 <= bedrooms <= 4):
+            raise ValidationError("bedrooms must be an integer from 0 (studio) to 4.")
         return cls(
-            float(budget), household, housing, normalized, k, tuple(sorted(parsed.items())), near
+            float(budget),
+            household,
+            housing,
+            normalized,
+            k,
+            tuple(sorted(parsed.items())),
+            near,
+            bedrooms,
         )
 
     def weight(self, key: str) -> int:

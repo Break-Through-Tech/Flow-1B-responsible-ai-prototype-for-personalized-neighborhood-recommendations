@@ -4,7 +4,7 @@ import csv
 from pathlib import Path
 from typing import Literal, TypedDict
 
-from ..data import DataError
+from ..data import DataError, locate
 from ..engine import Recommender
 
 
@@ -189,7 +189,7 @@ def schema(engine: Recommender, data_dir: Path) -> Schema:
     files: list[DataFile] = []
     warnings: list[str] = []
     for name, (data_type, description, _) in DATASETS.items():
-        path = Path(data_dir) / name
+        path = locate(data_dir, name)
         if not path.is_file():
             raise DataError(f"{name} is missing from the data folder")
         header, row_count = _read_header_and_rows(path)

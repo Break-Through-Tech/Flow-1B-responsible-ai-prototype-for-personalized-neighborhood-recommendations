@@ -22,6 +22,8 @@ from .tools.crowd_themes import CrowdThemes
 from .tools.crowd_themes import crowd_themes as crowd_themes_logic
 from .tools.ethics import Ethics
 from .tools.ethics import ethics as ethics_logic
+from .tools.rank_all import Ranking
+from .tools.rank_all import rank_all as rank_all_logic
 from .tools.recommend import Recommendation
 from .tools.recommend import recommend as recommend_logic
 from .tools.schema import Schema
@@ -36,6 +38,7 @@ Budget = Annotated[float, Field(strict=True, gt=0, allow_inf_nan=False)]
 Count = Annotated[int, Field(strict=True, ge=1, le=5)]
 Priority = Annotated[int, Field(strict=True, ge=1, le=3)]
 Places = Annotated[list[StrictStr], Field(max_length=3)]
+Bedrooms = Annotated[int, Field(strict=True, ge=0, le=4)]
 
 
 class NeighborhoodServer(MCPServer):
@@ -58,7 +61,7 @@ class NeighborhoodServer(MCPServer):
             raise ToolError(f"unknown_tool: {name}")
         if not Draft202012Validator(tools[name].input_schema).is_valid(arguments):
             raise ToolError("invalid_arguments: Arguments must match the tool's input schema.")
-        if name == "recommend":
+        if name in ("recommend", "rank_all"):
             try:
                 # Optional fields sent as null mean "not given", as in the tool signature.
                 Request.parse({key: value for key, value in arguments.items() if value is not None})
@@ -122,19 +125,48 @@ def create_server(directory: str | Path | None = None, scorer: str = "mean") -> 
         k: Count = 3,
         weights: dict[StrictStr, Priority] | None = None,
         near: Places | None = None,
+        bedrooms: Bedrooms | None = None,
     ) -> Recommendation:
         """Rank ZIPs with a hard total household monthly USD budget; never live listings.
 
         Tags: transit, social, quiet, low_noise, pet_friendly, walkable, co_living. weights sets a
         priority per requested tag (1 nice to have, 2 important, 3 top priority; "near"
         may be weighted too). near takes up to 3 neighborhood names or ZIPs and scores
-        closeness. Ranking is performed by Python. also_consider holds up to 2 in-budget
+        closeness. bedrooms (0 studio .. 4) sets the rent unit size; omitted, it
+        follows household. Ranking is performed by Python. also_consider holds up to 2 in-budget
         ZIPs from other neighborhoods, with place-based reasons; present them separately
         from the ranked results. Preserve warnings, demo labels and empty/clarification
         states. The agent must refuse prohibited requests first.
         """
         return run(
-            recommend_logic, budget_max, household, housing_preference, tags, k, weights, near
+            recommend_logic,
+            budget_max,
+            household,
+            housing_preference,
+            tags,
+            k,
+            weights,
+            near,
+            bedrooms,
+        )
+
+    @app.tool(annotations=READ_ONLY, structured_output=True)
+    def rank_all(
+        budget_max: Budget,
+        household: Literal["alone", "with_co_leaser"],
+        housing_preference: Literal["own_apartment", "co_living"],
+        tags: list[StrictStr],
+        weights: dict[StrictStr, Priority] | None = None,
+        near: Places | None = None,
+        bedrooms: Bedrooms | None = None,
+    ) -> Ranking:
+        """Every in-budget ZIP, ranked with the same scoring as recommend (no top-5 cut-off).
+
+        Same inputs as recommend, without k. Use it to show where areas outside the top
+        results stand. Over-budget ZIPs are counted, never scored; the budget is never relaxed.
+        """
+        return run(
+            rank_all_logic, budget_max, household, housing_preference, tags, weights, near, bedrooms
         )
 
     @app.tool(annotations=READ_ONLY, structured_output=True)

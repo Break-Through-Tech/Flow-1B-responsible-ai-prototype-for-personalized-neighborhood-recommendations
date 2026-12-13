@@ -3,7 +3,7 @@
 This section tries to acheive two things: 
 
 1. **Sentiment.** Is the rent good or bad, and is the area good or bad? Used to flag ZIPs or specific apartments for the internal team, to understand customer's satistifaction. Not shown to users, not used in ranking.
-2. **Tags.** Gemini tags each review (beach, quiet, transit, ...). Tags are saved per ZIP so ZIPs can be compared and fed to the recommender.
+2. **Tags.** Groq tags each review (beach, quiet, transit, ...). Tags are saved per ZIP so ZIPs can be compared and fed to the recommender.
 
 ## Sentiment
 
@@ -14,8 +14,8 @@ This section tries to acheive two things:
 
 ## Tags
 
-- Gemini picks tags from `tag_vocabulary.json`. It tags by meaning, so "five minutes from the sand" = `beach`.
-- Two levels: broad tags (`transit`, `nightlife`) and specific tags under them (`metromover`, `after_work_scene`). Gemini uses the most specific one.
+- Groq picks tags from `tag_vocabulary.json`. It tags by meaning, so "five minutes from the sand" = `beach`.
+- Two levels: broad tags (`transit`, `nightlife`) and specific tags under them (`metromover`, `after_work_scene`). Groq uses the most specific one.
 - A specific tag always counts for its parent too. ZIPs tagged `bars` and `live_music` both count as `nightlife`, so they still match.
 - Each tag comes with a quote from the review.
 - Output: `data/nlp/location_tags.json` (ZIP -> tags -> quotes).
@@ -25,7 +25,7 @@ This section tries to acheive two things:
 
 Reviews are tagged one area (ZIP) at a time.
 
-1. Gemini proposes a tag when nothing in the list fits.
+1. Groq proposes a tag when nothing in the list fits.
 2. Proposals are counted in `data/nlp/tag_proposals.json`, across areas and runs.
 3. Once a tag is proposed for 2 different reviews (`MIN_PROPOSALS`), it is added to `tag_vocabulary.json` and the next area uses it.
 4. Every addition is logged in `data/nlp/tag_additions.jsonl`.
@@ -42,7 +42,7 @@ Results are cached in `data/nlp/llm_tag_cache.json`, so the API is only called f
 | `config.py` | Paths, model name, word lists |
 | `text_rules.py` | Clause splitting, keyword matching |
 | `sentiment.py` | Rent / area sentiment |
-| `tagging.py` | Gemini prompt, call, cache |
+| `tagging.py` | Groq prompt, call, cache |
 | `tag_vocabulary.json` | Tag list (parent -> specific) |
 | `vocabulary.py` | Tag list loading, parents, duplicate check |
 | `growth.py` | Counts proposals, adds tags automatically |
@@ -54,10 +54,10 @@ Results are cached in `data/nlp/llm_tag_cache.json`, so the API is only called f
 
 ```bash
 pip install -r requirements.txt
-cp .env.example .env    # add GEMINI_API_KEY
+cp .env.example .env    # add GROQ_API_KEY
 ```
 
-Model: `gemini-3.5-flash-lite`. Change with `NLP_LLM_MODEL`.
+Model: `openai/gpt-oss-20b`. Change with `NLP_LLM_MODEL`.
 
 ## Run
 

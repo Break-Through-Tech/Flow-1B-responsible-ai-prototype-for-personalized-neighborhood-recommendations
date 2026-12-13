@@ -228,8 +228,10 @@ def test_stdio_discovery_and_all_repository_profiles(tmp_path, scorer):
                 "crowd_themes",
                 "schema",
                 "area_stats",
+                "rank_all",
             }
             assert tools["recommend"].input_schema["additionalProperties"] is False
+            assert tools["rank_all"].input_schema["additionalProperties"] is False
             assert tools["ethics"].input_schema["properties"] == {}
             assert tools["recommend"].annotations.read_only_hint is True
             assert payload(await client.call_tool("ethics", {})) == ethics()

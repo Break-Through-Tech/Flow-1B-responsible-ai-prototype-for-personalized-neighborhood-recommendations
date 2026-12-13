@@ -3,7 +3,7 @@
 Run:  python -m src.nlp.try_sentences                       # built-in samples
       python -m src.nlp.try_sentences "Your sentence here"   # your own
       python -m src.nlp.try_sentences -i                     # type sentences live
-Sentiment always runs. Tags need GEMINI_API_KEY (or are skipped).
+Sentiment always runs. Tags need GROQ_API_KEY (or are skipped).
 """
 
 import sys
@@ -70,7 +70,7 @@ def show(sentence, tags=None, expected=None):
 def _tag_all(sentences):
     client = get_client()
     if client is None:
-        print("(Tags skipped: set GEMINI_API_KEY in .env to see LLM tags.)\n")
+        print("(Tags skipped: set GROQ_API_KEY in .env to see LLM tags.)\n")
         return {}
     snips = [{"snippet_id": f"S{i}", "text": s} for i, s in enumerate(sentences)]
     res = tag_snippets(snips, client=client, cache_path=SAMPLE_CACHE)

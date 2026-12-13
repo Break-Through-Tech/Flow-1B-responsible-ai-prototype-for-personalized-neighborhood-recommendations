@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from flow_neighborhoods.data import DataError
+from flow_neighborhoods.data import DataError, locate
 from flow_neighborhoods.tools.schema import DATASETS, NO_NOTE, schema
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -16,7 +16,7 @@ DATA = ROOT / "data"
 
 def copy_data(tmp_path):
     for name in DATASETS:
-        (tmp_path / name).write_bytes((DATA / name).read_bytes())
+        (tmp_path / name).write_bytes(locate(DATA, name).read_bytes())
     return tmp_path
 
 
@@ -37,7 +37,7 @@ def test_describes_every_known_file_on_repository_data():
 def test_columns_match_real_file_headers_and_all_have_notes():
     result = schema(unused_engine(), DATA)
     for entry in result["files"]:
-        with (DATA / entry["file"]).open(newline="", encoding="utf-8") as handle:
+        with locate(DATA, entry["file"]).open(newline="", encoding="utf-8") as handle:
             header = next(csv.reader(handle))
         assert [c["name"] for c in entry["columns"]] == header
         assert all(c["note"] and c["note"] != NO_NOTE for c in entry["columns"]), entry["file"]

@@ -37,7 +37,10 @@ RENT_LABELS = {
     "efficiency": "studio",
     "one_bedroom": "1-bedroom",
     "two_bedroom": "2-bedroom",
+    "three_bedroom": "3-bedroom",
+    "four_bedroom": "4-bedroom",
 }
+BEDROOM_UNITS = ("efficiency", "one_bedroom", "two_bedroom", "three_bedroom", "four_bedroom")
 
 
 def rent_unit(request: Request) -> str:
@@ -45,6 +48,8 @@ def rent_unit(request: Request) -> str:
     stand-in for per-bedroom rent; otherwise a 1-bedroom."""
     if request.housing_preference == "co_living":
         return "efficiency"
+    if request.bedrooms is not None:  # the user said which unit size they want
+        return BEDROOM_UNITS[request.bedrooms]
     return "two_bedroom" if request.household == "with_co_leaser" else "one_bedroom"
 
 
@@ -402,8 +407,12 @@ class Recommender:
         if co_leaser:
             response["warnings"].append(
                 f"Budget is treated as the household's total: ${request.budget_max:,.0f} a month "
-                "for you and your co-leaser combined, not each person's share. Median rent covers "
-                "all unit sizes; a 2-bedroom usually costs more."
+                "for you and your co-leaser combined, not each person's share."
+                + (
+                    " Median rent covers all unit sizes; a 2-bedroom usually costs more."
+                    if self.rent_basis == "acs"
+                    else ""
+                )
             )
         if "quiet" in request.tags and self.feature_set == "census":
             response["warnings"].append(

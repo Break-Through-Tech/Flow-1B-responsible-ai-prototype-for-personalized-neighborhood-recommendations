@@ -1,6 +1,6 @@
 """Run both parts on the review snippets.
 
-python -m src.nlp.pipeline             # sentiment + tags (Gemini only for uncached text)
+python -m src.nlp.pipeline             # sentiment + tags (Groq only for uncached text)
 python -m src.nlp.pipeline --offline   # sentiment + cached tags, no API calls
 """
 
@@ -167,7 +167,7 @@ def build_location_tags(
     if save and grow:
         save_ledger(ledger, ledger_path)
     if client is None and not offline:
-        errors.append("GEMINI_API_KEY not set; only cached tags used.")
+        errors.append("GROQ_API_KEY not set; only cached tags used.")
 
     index = build_index(snippets, tagged, vocab, LLM_MODEL)
     if save and tagged:
@@ -253,7 +253,7 @@ def main(argv=None):
     for f in flags:
         print(f"  {f['zip']}  {f['flag']:<14} {', '.join(f['snippet_ids'])}")
 
-    print("\nTagging (one Gemini call per new area, can take a minute)")
+    print("\nTagging (one Groq call per new area, can take a minute)")
     index, result = build_location_tags(
         snippets, offline=args.offline, progress=lambda m: print(m, flush=True)
     )

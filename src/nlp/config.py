@@ -7,7 +7,10 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 DATA_DIR = REPO_ROOT / "data"
 NLP_DATA_DIR = DATA_DIR / "nlp"
 
-DEFAULT_SNIPPETS = DATA_DIR / "crowd_text_snippets.csv"  # raw: keeps text + ids
+DEFAULT_SNIPPETS = next(  # raw: keeps text + ids; data/ was split into cleaned/ and raw/
+    (p for p in (DATA_DIR / "crowd_text_snippets.csv", DATA_DIR / "raw" / "crowd_text_snippets.csv") if p.exists()),
+    DATA_DIR / "crowd_text_snippets.csv",
+)
 TAG_VOCABULARY = Path(__file__).with_name("tag_vocabulary.json")
 LLM_CACHE = NLP_DATA_DIR / "llm_tag_cache.json"  # committed: same tags for everyone
 LOCATION_TAGS = NLP_DATA_DIR / "location_tags.json"  # the shared ZIP -> tags repository
@@ -17,7 +20,9 @@ TAG_ADDITIONS_LOG = NLP_DATA_DIR / "tag_additions.jsonl"  # every auto-added tag
 # ---------------------------------------------------------------------------
 # 1. LLM tagging
 # ---------------------------------------------------------------------------
-LLM_MODEL = os.environ.get("NLP_LLM_MODEL", "gemini-3.5-flash-lite")
+LLM_MODEL = os.environ.get("NLP_LLM_MODEL", "openai/gpt-oss-20b")
+# Model that tagged the committed cache; its entries are still reused.
+LEGACY_LLM_MODEL = "gemini-3.5-flash-lite"
 LLM_BATCH_SIZE = 10  # snippets per API call
 LLM_TEMPERATURE = 0.0
 

@@ -1,6 +1,6 @@
 """Part 2 - LLM tagging, for the recommender and the shared location-tag repository.
 
-A small Gemini model picks tags from tag_vocabulary.json by meaning, not exact
+A small Groq model picks tags from tag_vocabulary.json by meaning, not exact
 words ("Metrorail nearby" -> metrorail). It uses the most specific tag that fits.
 New tags it proposes are returned to growth.py, which adds them automatically.
 Results are cached by (model, prompt version, text); each entry records the tag
@@ -12,7 +12,7 @@ import json
 import os
 import re
 
-from .config import LLM_BATCH_SIZE, LLM_CACHE, LLM_MODEL, LLM_TEMPERATURE, REPO_ROOT
+from .config import LEGACY_LLM_MODEL, LLM_BATCH_SIZE, LLM_CACHE, LLM_MODEL, LLM_TEMPERATURE, REPO_ROOT
 from .text_rules import normalize
 from .vocabulary import (
     find_existing,
@@ -75,41 +75,42 @@ def build_prompt(batch, vocab):
 
 
 # ===========================================================================
-# 2. Gemini client (any callable prompt -> str works, e.g. a fake in tests)
+# 2. Groq client (any callable prompt -> str works, e.g. a fake in tests)
 # ===========================================================================
 def _api_key():
-    key = os.environ.get("GEMINI_API_KEY")
+    key = os.environ.get("GROQ_API_KEY")
     env_file = REPO_ROOT / ".env"
     if not key and env_file.exists():
         for line in env_file.read_text().splitlines():
-            if line.strip().startswith("GEMINI_API_KEY="):
+            if line.strip().startswith("GROQ_API_KEY="):
                 key = line.split("=", 1)[1].strip().strip("'\"")
     return key if key and not key.startswith("your_") else None
 
 
-class GeminiClient:
+class GroqClient:
     def __init__(self, model=LLM_MODEL, api_key=None):
         key = api_key or _api_key()
         if not key:
-            raise TaggingError("GEMINI_API_KEY is not set (env var or .env file).")
-        from google import genai
+            raise TaggingError("GROQ_API_KEY is not set (env var or .env file).")
+        from groq import Groq
 
-        self._client = genai.Client(api_key=key)
+        self._client = Groq(api_key=key)
         self.model = model
 
     def __call__(self, prompt):
-        resp = self._client.models.generate_content(
+        resp = self._client.chat.completions.create(
             model=self.model,
-            contents=prompt,
-            config={"temperature": LLM_TEMPERATURE, "response_mime_type": "application/json"},
+            messages=[{"role": "user", "content": prompt}],
+            temperature=LLM_TEMPERATURE,
+            response_format={"type": "json_object"},
         )
-        return resp.text
+        return resp.choices[0].message.content
 
 
 def get_client(model=LLM_MODEL):
-    """GeminiClient, or None when no API key is configured."""
+    """GroqClient, or None when no API key is configured."""
     try:
-        return GeminiClient(model)
+        return GroqClient(model)
     except TaggingError:
         return None
 
@@ -221,7 +222,9 @@ def tag_snippets(
     cache = load_cache(cache_path)
     tagged, todo = {}, []
     for s in snippets:
-        hit = cache.get(cache_key(s["text"], model))
+        hit = cache.get(cache_key(s["text"], model)) or cache.get(
+            cache_key(s["text"], LEGACY_LLM_MODEL)
+        )
         stale = (
             hit
             and min_vocab_version is not None
@@ -236,7 +239,7 @@ def tag_snippets(
     if todo and not offline:
         client = client or get_client(model)
         if client is None:
-            errors.append("GEMINI_API_KEY not set; only cached tags used.")
+            errors.append("GROQ_API_KEY not set; only cached tags used.")
         else:
             for i in range(0, len(todo), LLM_BATCH_SIZE):
                 batch = todo[i : i + LLM_BATCH_SIZE]
