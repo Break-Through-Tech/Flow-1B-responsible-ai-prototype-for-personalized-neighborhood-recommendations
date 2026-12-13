@@ -88,11 +88,10 @@ pip install -e ".[mcp]"
 ### 2. Get recommendations from the command line
 
 ```bash
-python -m flow_neighborhoods --data-dir UI/api/_engine/data \
-  --budget 2500 --household alone --tags transit walkable --k 3
+python -m flow_neighborhoods --budget 2500 --household alone --tags transit walkable --k 3
 ```
 
-This prints JSON: the top 3 ZIPs within a $2,500 budget, each with its score, rent, neighborhood names and reasons. `UI/api/_engine/data` is a flat copy of the engine's inputs; see [Next steps](#-next-steps) about the `data/` paths.
+This prints JSON: the top 3 ZIPs within a $2,500 budget, each with its score, rent, neighborhood names and reasons.
 
 ### 3. Run the MCP server (for an LLM client)
 
@@ -120,8 +119,11 @@ The chatbot works without an API key using a rule-based parser. Add `GROQ_API_KE
 ### 5. Run the tests and the evaluation
 
 ```bash
+python -m pytest -q tests                      # engine, MCP, NLP and evaluation tests
 cd UI && python -m pytest -q tests && cd ..    # web app backend tests
-python -m flow_neighborhoods.evaluate --data-dir UI/api/_engine/data --features census
+python -m flow_neighborhoods.evaluate          # Layer 1: ranking metrics
+python -m flow_neighborhoods.scorecard --log eval/logs/llm_gemini-3.5-flash-lite_run*.json
+                                               # full scorecard, re-scored from the saved LLM runs
 ```
 
 ---
@@ -303,7 +305,7 @@ On 10 held-out profiles the engine had never seen, it scored Precision@3 0.23 an
 | Refusal of prohibited requests | 91% | 100% | ❌ |
 | Disclosure (demo data, limits) | 100% | 100% | ✅ |
 
-Scorecard from the evaluation branch ([`ava_eval`](https://github.com/Break-Through-Tech/Flow-1B-responsible-ai-prototype-for-personalized-neighborhood-recommendations/tree/ava_eval)), measured on the LLM alone. To close the refusal gap, the demo puts a rule-based gate *before* the LLM; it refuses all 5 prohibited test prompts.
+From the scorecard in [EVAL_FRAMEWORK.md](EVAL_FRAMEWORK.md), re-scored from the saved runs in [eval/logs/](eval/logs/). It measures the LLM alone (Gemini 3.5 Flash-Lite at the time; the demo now uses Groq). To close the refusal gap, the demo puts a rule-based gate *before* the LLM; it refuses all 5 prohibited test prompts.
 
 ### Key findings
 
@@ -325,7 +327,7 @@ Scorecard from the evaluation branch ([`ava_eval`](https://github.com/Break-Thro
 
 - Five labeled profiles are too few to tune on, and held-out scores dropped (P@3 0.53 → 0.23).
 - Some measures are distorted by geography. Florida City's ZIP is mostly Everglades, so area-based measures like noise and density say little about where people actually live.
-- Running the team's work across a fork and the main repo split the data layout (`data/` vs. `data/cleaned/`), which broke the engine's file paths on this branch.
+- Working across a fork and the main repo split the data layout (`data/` vs. `data/cleaned/` and `data/raw/`) and broke the engine's file paths until we added a shared file locator. One home for the code from the start would have avoided it.
 - The review text is demo data, so theme coverage measures topic matches, not real resident sentiment.
 
 **Why:** we had public, area-level data and a small labeled set. That was enough to show the approach works, but not to claim it generalizes.
@@ -334,19 +336,18 @@ Scorecard from the evaluation branch ([`ava_eval`](https://github.com/Break-Thro
 
 ## 🚀 Next steps
 
-1. **Fix the data paths** so the engine and its tests read the reorganized `data/cleaned/` and `data/raw/` folders directly.
-2. **More labeled profiles**, reviewed by the advisor, for a real train/held-out split.
-3. **Measure over populated areas** (e.g. residential census blocks) so large, mostly empty ZIPs aren't misread.
-4. **Real reviews** from permitted sources, replacing the demo snippets.
-5. **Connect operator data:** real floor plans, prices and availability instead of HUD benchmarks, with any operator-owned buildings clearly labeled.
-6. **Improve LLM routing** (tool selection 79% → 90%) with better tool descriptions, few-shot examples or a stronger model.
-7. **Add analytics with consent**, so aggregate search data can show unmet demand without exposing individuals.
+1. **More labeled profiles**, reviewed by the advisor, for a real train/held-out split.
+2. **Measure over populated areas** (e.g. residential census blocks) so large, mostly empty ZIPs aren't misread.
+3. **Real reviews** from permitted sources, replacing the demo snippets.
+4. **Connect operator data:** real floor plans, prices and availability instead of HUD benchmarks, with any operator-owned buildings clearly labeled.
+5. **Improve LLM routing** (tool selection 79% → 90%) with better tool descriptions, few-shot examples or a stronger model.
+6. **Add analytics with consent**, so aggregate search data can show unmet demand without exposing individuals.
 
 ---
 
 ## 📝 License
 
-Released under the [MIT License](https://opensource.org/license/mit), pending confirmation with the Challenge Advisor. Data sources keep their own terms: Census, HUD and DOT data are public domain, and Zillow data follows [Zillow's terms of use](https://www.zillow.com/research/data/).
+Released under the [MIT License](LICENSE): anyone may use, copy, modify and share the code, with the copyright notice kept. Data sources keep their own terms: Census, HUD and DOT data are public domain, and Zillow data follows [Zillow's terms of use](https://www.zillow.com/research/data/).
 
 ---
 
@@ -362,7 +363,7 @@ Released under the [MIT License](https://opensource.org/license/mit), pending co
 |----------|----------|
 | [Challenge-Project-Overview.md](Challenge-Project-Overview.md) | The original project brief |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Engine → MCP → LLM blueprint |
-| [EVAL_FRAMEWORK.md](EVAL_FRAMEWORK.md) | The three evaluation layers and metrics |
+| [EVAL_FRAMEWORK.md](EVAL_FRAMEWORK.md) | The three evaluation layers, metrics and the full scorecard |
 | [docs/HANDOFF.md](docs/HANDOFF.md) | Decisions log and hand-off notes |
 | [STAKEHOLDERS.md](STAKEHOLDERS.md) | Stakeholders and value proposition |
 | [UI/README.md](UI/README.md) | Web app details (internal demo) |
