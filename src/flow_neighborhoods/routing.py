@@ -387,6 +387,7 @@ class LLMRouter:
         declarations = [
             {"name": t.name, "description": t.description, "parameters": t.input_schema}
             for t in tools
+            if t.name not in APP_ONLY_TOOLS
         ]
         recommend = next(d for d in declarations if d["name"] == "recommend")
         update_map = json.loads(json.dumps(recommend["parameters"]))

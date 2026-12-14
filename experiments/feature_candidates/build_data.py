@@ -23,9 +23,16 @@ from pathlib import Path
 
 gazetteer, census = Path(sys.argv[1]), Path(sys.argv[2])
 data = Path("data")  # inputs
+
+
+def find(name):
+    """An input in data/, or in data/raw/ or data/cleaned/ after the data folder split."""
+    return next((p for p in (data / name, data / "raw" / name, data / "cleaned" / name) if p.exists()), data / name)
+
+
 out = Path(sys.argv[3]) if len(sys.argv) > 3 else data  # outputs
 out.mkdir(parents=True, exist_ok=True)
-zips = [z.strip() for z in (data / "miami_dade_zctas.txt").read_text(encoding="utf-8").splitlines() if z.strip()]
+zips = [z.strip() for z in (find("miami_dade_zctas.txt")).read_text(encoding="utf-8").splitlines() if z.strip()]
 
 
 def acs(table):
@@ -111,7 +118,7 @@ with open(out / "transit_service.csv", "w", newline="", encoding="utf-8") as tar
 # match: primary names define where a place is; secondary names (areas a ZIP also
 # touches) are used only when no primary name matches.
 aliases = {}
-for r in csv.DictReader(open(data / "area_features.csv", encoding="utf-8-sig", newline="")):
+for r in csv.DictReader(open(find("area_features.csv"), encoding="utf-8-sig", newline="")):
     if not r["area_name"].startswith("ZCTA5"):
         aliases.setdefault((r["area_name"], r["zip"]), ("primary", "area_features.csv area_name"))
 for z in zips:
