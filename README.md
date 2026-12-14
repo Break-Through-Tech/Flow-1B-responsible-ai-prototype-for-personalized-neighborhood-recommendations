@@ -45,7 +45,7 @@ We built a recommender that helps people moving to Miami find the ZIP codes that
 
 - **4× better recommendations than the starter baseline.** Replacing placeholder features with measured Census, noise and transit data raised Precision@3 from 0.13 to 0.53 and MRR from 0.29 to 0.82, with 100% of results inside the user's budget.
 - **Fair by design.** The engine ranks places, never people: no race, religion, family status or school ratings in the ranking. A refusal gate stops steering requests before anything is ranked.
-- **An AI layer that can be checked.** Five MCP tools with fixed contracts let an LLM call the engine. Answers stay 98% grounded in tool data, and every reply's numbers must appear in the results.
+- **An AI layer that can be checked.** Six MCP tools with fixed contracts let an LLM call the engine. Answers stay 98% grounded in tool data, and every reply's numbers must appear in the results.
 - **A working product.** A map-first web app with a quiz and a chatbot, deployed on Vercel. The LLM only reads what the user types and words the answer; the engine does all the ranking.
 
 ---
